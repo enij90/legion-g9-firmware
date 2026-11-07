@@ -5,11 +5,13 @@
 /* The report descriptor turns the 4 padding bits after the hat into HID buttons 17-20 */
 /* (BTN_TRIGGER_HAPPY1-4 on Linux), without changing its length; the hat byte gets */
 /*   left bottom 25 -> 4 (button 17), right bottom 26 -> 5 (button 18), M 30 -> 6 (button 19). */
+/* M + paddle no longer starts the firmware's own remap recording. */
 /* See docs/paddles.md. */
 	.set BTN_RET,   0x1e1d15e
 	.set HAT_RET,   0x1e1d21e
 	.set RIGHT_END, 0x1e23afc
 	.set RAW,       0x6430
+	.set MREC_NO,   0x1e1a210
 
 	.section .pb,"ax"
 /* @0x1e1d15a, replaces: h[sp+6] = r0 (r0 = mapped 32-bit button word, used again for the hat after) */
@@ -29,6 +31,11 @@
 	.section .rnop,"ax"
 /* @0x1e23960: right static dirty block -> no-op (the steady path repaints the strip in the same tick) */
 	goto RIGHT_END
+
+	.section .mrec,"ax"
+/* @0x1e1a20a, replaces the 6-byte "if M (bit 30) is pressed, goto 0x1e1a412", where M + a paddle */
+/* starts the remap recording (m_def_record). Now always falls through, so M is only a button. */
+	goto MREC_NO
 
 	.section .pcave,"ax"
 /* @0x1e23964: rest of that block (404 bytes) */

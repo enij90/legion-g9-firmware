@@ -80,6 +80,7 @@ whatever number you build it with:
 
 | patches | `ota.bin` sha256 |
 |---|---|
+| per-LED + paddles and M (M + paddle no longer remaps) | `52b0f1dff6e5923037d205535a93c86304436325eda9dfd6b1676121e8ce22ee` |
 | per-LED (Legion button follows the right grip) + paddles and M | `9c8e280f1de747de77e03496d4a18f4ce9a48a58931ac8ae7b7a8e0d7d21bff4` |
 | paddles and M only | `4f0a5345d75a050248e76d2fe92921c8ddb8e552f0014ad102be0e46c01e4b74` |
 | per-LED (off on black) + paddles and M | `10ca54870a83c2b8ba403e664c803b5403ee370c89adf0f8027611ecb797b5cd` |
@@ -127,8 +128,13 @@ Leave the paddles **unmapped** in the Legion app. The four paddles and M then se
 bits of the report into new HID buttons. On Linux they need InputPlumber map entries to show up as L5,
 R5 and the Quick Access button: see [docs/paddles.md](docs/paddles.md).
 
-**M does not register every press yet**: it is also the controller's own key for remapping, and maybe
-for other combinations, so now and then a press does not open the Quick Access menu.
+M no longer starts the controller's own remapping (M + paddle): it only reaches the system as a
+button. Paddle mappings can only be changed from the Legion app.
+
+**M does not register every press**: now and then a press is lost, and every press reaches the system
+held for about 0.6–0.7 s, however short it was. M comes from the controller's second chip, whose
+firmware is not in this image, and as far as I can tell it already arrives that way. See
+[docs/paddles.md](docs/paddles.md).
 
 My Armada port maps all five. Other distributions using InputPlumber need the G9 profile from
 Armada, adapted as described in

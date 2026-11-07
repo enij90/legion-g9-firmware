@@ -15,12 +15,16 @@ four paddles and M buttons of their own:
 | M | byte 5, bit 6 | 19 | `BTN_TRIGGER_HAPPY3` | Quick Access menu (…) |
 
 Leave the paddles **unmapped** in the Legion app: a mapped paddle also sends the button it is mapped
-to. M still works for the controller's own remapping (M + paddle + button), but while you do that the
-system sees M pressed too.
+to. M no longer starts the controller's own remapping (M + paddle): it only reaches the system as a
+button. Paddle mappings can only be changed from the Legion app.
 
-**M does not register every press yet.** It is also the controller's own key for remapping (and maybe
-for other combinations), and the firmware still handles that, so now and then a press of M does not
-open the Quick Access menu. Press it again.
+**M does not register every press.** Measured on the tablet: about 7–8 presses out of 10 arrive, and
+every press is held for about 0.6–0.7 s in the report, however short it was (L4, for comparison, follows
+the finger and arrives every time). The report and evdev agree, so nothing is lost on the Linux side. M
+reaches the main chip in the button word of the UART packet from the second chip (see below), and from
+there goes into the report with no timer in between, so the stretch and the lost presses most likely
+come from the second chip, whose firmware is not in this image. Not yet confirmed by sniffing the UART
+while pressing M.
 
 This is for the controller's HID mode (report ID 1, 10 bytes), the one it uses with Linux and PCs.
 
@@ -114,6 +118,12 @@ Addresses are in the decrypted image (`file offset = address - 0x1dfc000`).
   skips to the end of the block. The per-LED patch uses the left one the same way, so both patches can
   be built together.
 - The report descriptor is at `0x1e32423`; the patched part starts at `0x1e32458`.
+- The remap recording starts in the button scan `FUN_01e194dc` at `0x1e1a20a`: if M (bit 30 of the
+  debounced word at `0x5f80`) is pressed, it jumps to `0x1e1a412`, which starts `m_def_record` when a
+  paddle (mask `0x7800000`) is pressed too. The patch turns that jump into a goto to the next instruction.
+- M, like the left paddles, is not one of the GPIO pins the scan reads: it comes from the word at
+  `0x5fa4`, whose only store (`0x1e22742`) copies the button field of the type 2 packet
+  (`A5 0E 02 …`) from the second chip.
 
 I found the bits with two diagnostic builds that put bits 16–31 of the mapped word and of the raw word
 into the report, read on the tablet while pressing each paddle.

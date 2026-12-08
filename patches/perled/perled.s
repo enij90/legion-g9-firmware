@@ -12,6 +12,9 @@
 	.set STEADY_END,  0x1e23c88
 	.set SETCH,       0x1e1a946
 	.set CHBASE,      0x7128
+	.set BRMAP,       0x1e18d44
+	.set SETBR,       0x1e1a9b4
+	.set LEFT_COLOR,  0x5413
 
 	.set STOCK_A,     0x1e23754
 	.set AFTER_A,     0x1e23b1a
@@ -79,6 +82,37 @@ hb:	b[r2+9] = r3
 	b[r2+91] = r0
 /* per-LED: skip the stock painter 0x1e1cbec, FUN_01e1afc6 x2 and 0x1e1f4ee; go to the branch end (ack epilogue) */
 	goto SKIP_END
+
+	.section .lbr,"ax"
+/* @0x1e23892: left breathing block (target of the left mode switch, mode 1). The stock block (176 bytes, */
+/* five unrolled calls) is rewritten as a loop so that the render code below (c2) fits after it. Earlier */
+/* builds put c2 in the first 40 bytes of this block: breathing then ran into it and the pad rebooted. */
+/* Same calls as stock: r5 = speed scaled by BRMAP, then SETBR(ch, r5, colour) for channels 7-11. */
+lb:	r4 = LEFT_COLOR
+	r0 = b[r4+7](u)
+	r1 = 0
+	r2 = 255
+	r3 = 1
+	r5 = 255
+	r0 = r0 ^ 0xFF
+	[sp] = r5
+	call BRMAP
+	r0 = r0 * 0x12
+	r5 = r0.l (u)
+	r6 = 7
+lbl:	r1 = b[r4+3](u)
+	r3 = b[r4+2](u)
+	r3 <= insert(r1, p:8, l:8)
+	r1 = b[r4+1](u)
+	r2 = b[r4+0](u)
+	r2 <= insert(r1, p:8, l:8)
+	r2 <= insert(r3, p:16, l:16)
+	r0 = r6
+	r1 = r5
+	call SETBR
+	r6 += 1
+	if (r6 != 12) goto lbl
+	goto RIGHT_A_DISP
 c2:	r0 = 1388
 	r0 = b[r4+r0](u)
 	if (r0 != 0) goto STEADY_DISP

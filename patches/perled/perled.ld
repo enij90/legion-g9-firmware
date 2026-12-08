@@ -4,4 +4,5 @@ SECTIONS {
   .h1    0x1e21b90 : { *(.h1) }
   .p2    0x1e23b62 : { *(.p2) }
   .cave  0x1e23804 : { *(.cave) }
+  .lbr   0x1e23892 : { *(.lbr) }
 }

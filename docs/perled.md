@@ -46,7 +46,12 @@ Addresses are in the decrypted image (`file offset = address - 0x1dfc000`).
   of painting the strip color.
 - **Render task, dirty path** (`0x1e2374e`, code in the free bytes at `0x1e000f8`): skips the whole-strip
   repaint blocks in per-LED mode.
-- The left static repaint block (`0x1e23804`, redundant with the steady path) holds the new code.
+- The left static repaint block (`0x1e23804`, redundant with the steady path) holds the command hook.
+  It is 142 bytes, too small for all the new code, so the left strip's breathing block right after it
+  (`0x1e23892`, the left mode switch's target for mode 1) is rewritten as a loop (176 bytes down to 70,
+  same calls: speed scaled by `0x1e18d44`, then `0x1e1a9b4` for channels 7–11) and the steady path
+  code goes after it. Earlier builds ran 40 bytes into the breathing block instead: choosing Breathing
+  jumped into the middle of the patch code and the controller restarted.
 
-Everything else is stock: USB, input, update and the normal lighting modes. The patch changes 231 bytes,
-all in odd 16 KiB segments of the image.
+Everything else is stock: USB, input, update and the normal lighting modes, Breathing included. The
+patch changes 301 bytes of the image.

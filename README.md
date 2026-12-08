@@ -11,7 +11,7 @@ one or with both:
 - **Buttons**: the four back paddles and the M button become buttons of their own, the controller's
   own shortcuts are gone, and M and the Legion button reach the system exactly as you press them.
 
-Per-LED lighting with Colores, each grip LED following its own piece of the screen edge:
+Per-LED Ambilight, each grip LED following its own piece of the screen edge:
 
 https://github.com/user-attachments/assets/490ddd0e-5a0a-4dd6-ab39-dcf86cef98fa
 
@@ -48,7 +48,9 @@ update server the Legion app uses, checks its hash, and applies only my patch by
   another button was held with it: short presses got lost and long ones arrived late. All three are
   gone, and the sticks and the d-pad keep working while either button is held.
 
-What the shortcuts used to change (vibration, lights, the paddle mappings) is set from the Legion app.
+What the shortcuts used to change is set from my Decky plugin
+[UltraDeck G9](https://github.com/enij90/decky-ultradeck-g9) (vibration, lights, triggers, sticks) or
+from the Legion app (also the paddle mappings).
 
 ## Which image
 
@@ -138,17 +140,12 @@ always goes in.
 
 ## Using per-LED
 
-Per-LED needs a lighting tool that drives each LED. I use my build of Colores, which samples 5 points
-per side of the screen:
+Per-LED needs a lighting tool that drives each LED. My Decky plugin
+[UltraDeck G9](https://github.com/enij90/decky-ultradeck-g9) does: in its **Lights** tab choose
+**Ambilight** and turn on **One color per LED**. Each grip LED then follows its own piece of the
+screen edge.
 
-1. Download `Colores.zip` from the
-   [release on my fork](https://github.com/enij90/decky-colores/releases/latest) and install it in Decky
-   (developer mode, install from file). The source is the
-   [`g9-perled`](https://github.com/enij90/decky-colores/tree/g9-perled) branch.
-2. Per-LED is off by default: create an empty file named `g9-perled` in the plugin settings folder
-   (`~/homebrew/settings/Colores/`) and restart Decky.
-
-Only enable it with an image that has the per-LED patch. On any other firmware, including the
+Only turn it on with an image that has the per-LED patch. On any other firmware, including the
 buttons-only image, each per-LED command paints the whole grip, and the grips jump between colors.
 
 To drive the LEDs from your own program, the protocol is in [docs/perled.md](docs/perled.md).
@@ -179,8 +176,8 @@ the correct plain image for disassembly.
 ## Credits
 
 - [Colores](https://github.com/Hooandee/decky-colores) by Hooandee, and the Armada OS fork by
-  [jl-casella](https://github.com/jl-casella/decky-colores) that my branch builds on: the lighting
-  plugin the per-LED mode was made for.
+  [jl-casella](https://github.com/jl-casella/decky-colores): the lighting plugin the per-LED mode was
+  first made for, and where UltraDeck G9's Ambilight comes from.
 - [kagaimiq/jl-uboot-tool](https://github.com/kagaimiq/jl-uboot-tool): flash access through the Jieli
   download mode, my last-resort recovery.
 - [dank0i/cyclone2](https://github.com/dank0i/cyclone2): reverse engineering of a twin GameSir controller,

@@ -1,5 +1,7 @@
 # Legion G9 firmware patches
 
+[![Discord: Armada LegionTab3](https://img.shields.io/badge/Discord-Armada%20LegionTab3-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/vdGuWa6sUK)
+
 Patches for the firmware of the **Lenovo Legion G9** controller (2025), the one that docks to the
 Legion Tab Gen 3 (Legion Y700 2025). There are two patches, and you can build an image with either
 one or with both:

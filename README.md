@@ -19,6 +19,12 @@ I run them on my [Armada port for the Legion Tab Gen 3](https://github.com/enij9
 **Experimental**: so far tested only on my own controller. Read [Recovery](docs/recovery.md) before
 flashing.
 
+> [!WARNING]
+> **Flashing firmware is risky and you do it at your own risk.** These images are unofficial and not
+> made or supported by Lenovo. Installing any firmware, patched or stock, can leave the controller
+> unusable, and it may void your warranty. I take no responsibility for damaged controllers or any
+> other consequence of using this repository.
+
 **Made for the original G9 (2025)**: USB `3537:1134`, product name "Legion Gaming Controller G9",
 firmware line `legion-g9`. The **G9 2026** (`3537:1136`, `legion-g9-2026`) has its own build of the
 same patches, **not tested on a controller yet**: see [G9 2026](#g9-2026). The **G9 Wuji**
@@ -26,6 +32,9 @@ same patches, **not tested on a controller yet**: see [G9 2026](#g9-2026). The *
 
 This repository has no firmware in it. The tool downloads the official Lenovo firmware from the same
 update server the Legion app uses, checks its hash, and applies only my patch bytes on top of it.
+
+The easiest way to install it is my Decky plugin [UltraDeck G9](https://github.com/enij90/decky-ultradeck-g9):
+see [Flash](#flash).
 
 ## What changes
 
@@ -110,6 +119,30 @@ Older builds, all of which restart the controller in Breathing:
 
 ## Flash
 
+### With UltraDeck G9 (recommended)
+
+On a tablet with Steam's Game Mode and Decky Loader, [UltraDeck G9](https://github.com/enij90/decky-ultradeck-g9)
+installs the image from the Quick Access menu: **General → Firmware → Install Patched Firmware**, and
+**Back to Stock Firmware** to go back. It downloads the official firmware, applies the patches, checks
+the result against the hashes above and flashes it over USB, with no phone and no terminal. It works
+with the G9 2025 and, untested, with the G9 2026.
+
+### From a computer
+
+[`tools/g9flash.py`](tools/g9flash.py) flashes a zip built here over USB, without the Legion app
+(on Linux through `/dev/hidraw*`, as root or with write access to it; elsewhere with the `hidapi` Python package). The controller must be in
+its Legion/Android mode (blue light). Only the blocks that differ are rewritten, and an interrupted
+update can be run again from the bootloader:
+
+```sh
+cd tools
+python3 g9flash.py flash legion-g9_firmware_0.50.zip --switch
+```
+
+`python3 g9flash.py --help` lists the other commands (`probe`, `reboot`, `dryrun`).
+
+### With the Legion app
+
 You need the official Legion controller app for Android (package `com.legion.xtouch`). It is not on the
 Play Store; Lenovo's download page is <https://lenovoshare.vgabc.com/download.html> (in Chinese: the
 **下载G9安装包** button, "download the G9 package"). I flashed with version 2.0.51 of the app; the page
@@ -126,10 +159,9 @@ you can flash 0.50 again over 0.50, and the stock recovery zip named 0.49 always
 ## G9 2026
 
 The same image, ported to the G9 2026 firmware (official 0.10): same behaviour and same per-LED
-protocol. UltraDeck G9 looks for the controller's vendor interface, not for the model, so it should
-find a 2026 too (not tried); on Linux the new buttons also need an InputPlumber map for the 2026.
-The 2026 code has the same structure as the 2025 one, moved around, so the
-port changes the same places; the details are in [docs/g9-2026-port.md](docs/g9-2026-port.md).
+protocol. UltraDeck G9 recognises the 2026 and installs its image, behind an **I Understand the
+Risk** toggle; on Linux the new buttons also need an InputPlumber map for the 2026. The 2026 code has
+the same structure as the 2025 one, moved around, so the port changes the same places; the details are in [docs/g9-2026-port.md](docs/g9-2026-port.md).
 
 **Untested**: the images are checked by re-disassembling every patched spot, but I have no G9 2026, so
 none of them has run on a controller yet. If you try one, have the stock image (0.11 below) ready and
@@ -144,7 +176,7 @@ python3 g9fw.py --model 2026 build legion-g9-2026_firmware_0.10.zip      # -> le
 python3 g9fw.py --model 2026 recovery legion-g9-2026_firmware_0.10.zip   # stock image back, as 0.11
 ```
 
-Flash as in [Flash](#flash); the zips are named `legion-g9-2026_firmware_<version>.zip`, and the
+Flash as in [Flash](#flash) (UltraDeck G9 builds it by itself); the zips are named `legion-g9-2026_firmware_<version>.zip`, and the
 controller keeps reporting 0.10. The image has `ota.bin` sha256
 `b2eecd8d58fcf4184d6e99cd73dc120f7d4e0c755fb1fa0ba534e44bfaccf3bf`.
 

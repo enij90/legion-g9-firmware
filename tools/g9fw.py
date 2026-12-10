@@ -2,30 +2,55 @@
 """Legion G9 firmware tool: fetch the official firmware, make a recovery zip, build patched images.
 
 The official Lenovo firmware is never stored in this repository: `fetch` downloads it from the same
-update server the Legion app uses and checks its hash; `build` applies one or more patches (only our
-own bytes) on top of it.
+update server the Legion app uses and checks its hash; `build` applies our patches (only our own bytes)
+on top of it: per-LED lighting and the buttons, always together.
 
   python3 g9fw.py fetch                                  # -> legion-g9_firmware_0.48.zip (official)
+  python3 g9fw.py build legion-g9_firmware_0.48.zip      # -> legion-g9_firmware_0.50.zip (patched)
   python3 g9fw.py recovery legion-g9_firmware_0.48.zip   # -> legion-g9_firmware_0.49.zip (stock, renamed)
-  python3 g9fw.py build legion-g9_firmware_0.48.zip 0.50 ../patches/perled/edits.txt ../patches/paddles/edits.txt
   python3 g9fw.py decrypt legion-g9_firmware_0.48.zip ota_plain.bin
 
+G9 2026 (USB 3537:1136): add --model 2026 before the command. It uses the patches whose folder ends in
+2026 (the code has moved, so the 2025 patches must never be applied to it):
+
+  python3 g9fw.py --model 2026 fetch                     # -> legion-g9-2026_firmware_0.10.zip (official)
+  python3 g9fw.py --model 2026 build legion-g9-2026_firmware_0.10.zip   # -> legion-g9-2026_firmware_0.50.zip
+
+For patch development, `build` also takes a version and a list of edits files after the zip.
+
 The Legion app flashes any zip named legion-g9_firmware_<version>.zip with an ota.bin inside, from
-the phone's Download/legion folder ("Local file"). The controller always reports 0.48, so any
-version above 0.48 is accepted, including the stock image renamed to 0.49 (recovery).
+the phone's Download/legion folder ("Local file"). The controller always reports 0.48 (2026: 0.10), so
+any version above that is accepted, including the stock image renamed to 0.49 (recovery).
 """
 import argparse
 import hashlib
 import io
+import os
 import sys
 import urllib.request
 import zipfile
 
-STOCK_VERSION = "0.48"
-STOCK_URL = "https://lenovoapi.vgabc.com/firmware/update/x1/download/legion-g9_firmware_0.48.zip"
-STOCK_ZIP_SHA256 = "d5d8e764fafc6b7034f17957d33d83dd94f7206cc54711e7ad06ce78c3deedb8"
-STOCK_OTA_SHA256 = "300a799883d8aafe83e3f22d8ea841b3a359176f8e41d4f6cd31a7f2fb4bb7fb"
-OTA_SIZE = 0x40000
+# Official images. The 2026 one (USB 3537:1136) uses the same app-zone cipher.
+MODELS = {
+    "2025": dict(name="legion-g9", version="0.48", recovery="0.49", patches=("perled", "paddles"),
+                 zip_sha256="d5d8e764fafc6b7034f17957d33d83dd94f7206cc54711e7ad06ce78c3deedb8",
+                 ota_sha256="300a799883d8aafe83e3f22d8ea841b3a359176f8e41d4f6cd31a7f2fb4bb7fb",
+                 ota_size=0x40000),
+    "2026": dict(name="legion-g9-2026", version="0.10", recovery="0.11",
+                 patches=("perled2026", "paddles2026"),
+                 zip_sha256="2cd51bcd7fc9526c9c95b4fb70397e39fa6cf3d2d70dae44d99bdbef2f466ccd",
+                 ota_sha256="3b3f0b6ebd3a54af29b8454487606046439f157430dc3fd9da4e8d188651957d",
+                 ota_size=0x3F000),
+}
+M = MODELS["2025"]
+
+
+def zip_name(version):
+    return f"{M['name']}_firmware_{version}.zip"
+
+
+def stock_url():
+    return f"https://lenovoapi.vgabc.com/firmware/update/x1/download/{zip_name(M['version'])}"
 
 # SFC encryption of the app zone (from file offset 0x4000), 32-byte blocks. Key = 0x2496 ^ index,
 # index = offset >> 2, except in the even 16 KiB segments from 0x8000 on, where index is
@@ -68,10 +93,10 @@ def sha256(data):
 
 def read_stock(zip_path):
     raw = open(zip_path, "rb").read()
-    if sha256(raw) != STOCK_ZIP_SHA256:
-        sys.exit(f"{zip_path}: not the official {STOCK_VERSION} zip (sha256 {sha256(raw)})")
+    if sha256(raw) != M["zip_sha256"]:
+        sys.exit(f"{zip_path}: not the official {zip_name(M['version'])} (sha256 {sha256(raw)})")
     ota = zipfile.ZipFile(io.BytesIO(raw)).read("ota.bin")
-    if sha256(ota) != STOCK_OTA_SHA256 or len(ota) != OTA_SIZE:
+    if sha256(ota) != M["ota_sha256"] or len(ota) != M["ota_size"]:
         sys.exit("ota.bin inside the zip does not match the official image")
     return ota
 
@@ -116,9 +141,9 @@ def apply_edits(ota, edits):
 
 
 def cmd_fetch(args):
-    print(f"downloading {STOCK_URL}")
-    data = urllib.request.urlopen(STOCK_URL, timeout=60).read()
-    if sha256(data) != STOCK_ZIP_SHA256:
+    print(f"downloading {stock_url()}")
+    data = urllib.request.urlopen(stock_url(), timeout=60).read()
+    if sha256(data) != M["zip_sha256"]:
         sys.exit(f"downloaded file has an unexpected sha256 {sha256(data)}: not saved")
     open(args.out, "wb").write(data)
     print(f"saved {args.out} (sha256 ok)")
@@ -126,20 +151,29 @@ def cmd_fetch(args):
 
 def cmd_recovery(args):
     ota = read_stock(args.stock)
-    out = args.out or "legion-g9_firmware_0.49.zip"
+    out = args.out or zip_name(M["recovery"])
     write_zip(out, ota)
-    print(f"wrote {out}: official {STOCK_VERSION} image, unchanged")
+    print(f"wrote {out}: official {M['version']} image, unchanged")
 
 
 def cmd_build(args):
     ota = read_stock(args.stock)
+    if not args.edits:
+        repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        args.edits = [os.path.join(repo, "patches", name, "edits.txt") for name in M["patches"]]
+    for path in args.edits:
+        folder = os.path.basename(os.path.dirname(os.path.abspath(path)))
+        if folder.endswith("2026") != (args.model == "2026"):
+            sys.exit(f"{path}: patch for the other G9 model (2026 patches live in folders ending in 2026)")
     edits = [edit for path in args.edits for edit in read_edits(path)]
     spans = sorted((offset, offset + len(data)) for offset, data in edits)
     for (_, end), (start, _) in zip(spans, spans[1:]):
         if start < end:
             sys.exit(f"the patches overlap at file offset 0x{start:x}")
+    if spans and spans[-1][1] > len(ota):
+        sys.exit("an edit runs past the end of the image")
     patched, changed, blocks = apply_edits(ota, edits)
-    out = args.out or f"legion-g9_firmware_{args.version}.zip"
+    out = args.out or zip_name(args.version)
     write_zip(out, patched)
     print(f"wrote {out}: {changed} bytes changed in {blocks} blocks, ota.bin sha256 {sha256(patched)}")
 
@@ -152,18 +186,21 @@ def cmd_decrypt(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--model", choices=sorted(MODELS), default="2025",
+                        help="controller: 2025 (USB 3537:1134, default) or 2026 (USB 3537:1136)")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("fetch", help="download the official firmware zip and check its hash")
-    p.add_argument("--out", default=f"legion-g9_firmware_{STOCK_VERSION}.zip")
+    p.add_argument("--out")
     p.set_defaults(func=cmd_fetch)
-    p = sub.add_parser("recovery", help="make the stock recovery zip (official image named 0.49)")
+    p = sub.add_parser("recovery", help="make the stock recovery zip (official image named 0.49, 2026: 0.11)")
     p.add_argument("stock")
     p.add_argument("--out")
     p.set_defaults(func=cmd_recovery)
-    p = sub.add_parser("build", help="apply one or more edits files to the official image")
+    p = sub.add_parser("build", help="apply the patches (per-LED + buttons) to the official image")
     p.add_argument("stock")
-    p.add_argument("version", help="version in the zip name, above 0.48 (e.g. 0.50)")
-    p.add_argument("edits", nargs="+", help="edits files, e.g. ../patches/perled/edits.txt")
+    p.add_argument("version", nargs="?", default="0.50",
+                   help="version in the zip name, above the stock one (default 0.50)")
+    p.add_argument("edits", nargs="*", help="for patch development: edits files to apply instead")
     p.add_argument("--out")
     p.set_defaults(func=cmd_build)
     p = sub.add_parser("decrypt", help="write the decrypted image (for disassembly)")
@@ -171,10 +208,14 @@ def main():
     p.add_argument("out")
     p.set_defaults(func=cmd_decrypt)
     args = parser.parse_args()
+    global M
+    M = MODELS[args.model]
+    if args.command == "fetch" and not args.out:
+        args.out = zip_name(M["version"])
     if getattr(args, "version", None) is not None:
         try:
-            if float(args.version) <= float(STOCK_VERSION):
-                sys.exit("version must be above 0.48, or the Legion app will not flash it")
+            if float(args.version) <= float(M["version"]):
+                sys.exit(f"version must be above {M['version']}, or the Legion app will not flash it")
         except ValueError:
             sys.exit("version must be a plain number like 0.50 (the Legion app does not accept letters)")
     args.func(args)

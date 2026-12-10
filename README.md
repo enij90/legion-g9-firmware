@@ -3,8 +3,7 @@
 [![Discord: Armada LegionTab3](https://img.shields.io/badge/Discord-Armada%20LegionTab3-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/vdGuWa6sUK)
 
 Patches for the firmware of the **Lenovo Legion G9** controller (2025), the one that docks to the
-Legion Tab Gen 3 (Legion Y700 2025). There are two patches, and you can build an image with either
-one or with both:
+Legion Tab Gen 3 (Legion Y700 2025). One image with two patches:
 
 - **Per-LED lighting**: each of the 10 LEDs on the grips can be set on its own, with its own color and
   brightness, instead of one color per side.
@@ -20,9 +19,10 @@ I run them on my [Armada port for the Legion Tab Gen 3](https://github.com/enij9
 **Experimental**: so far tested only on my own controller. Read [Recovery](docs/recovery.md) before
 flashing.
 
-**Only for the original G9 (2025)**: USB `3537:1134`, product name "Legion Gaming Controller G9",
-firmware line `legion-g9`. The **G9 2026** and the **G9 Wuji** run different firmware
-(`legion-g9-2026`, `legion-g9-wuji`): do not flash this on them.
+**Made for the original G9 (2025)**: USB `3537:1134`, product name "Legion Gaming Controller G9",
+firmware line `legion-g9`. The **G9 2026** (`3537:1136`, `legion-g9-2026`) has its own build of the
+same patches, **not tested on a controller yet**: see [G9 2026](#g9-2026). The **G9 Wuji**
+(`legion-g9-wuji`) is not supported: do not flash any of these images on it.
 
 This repository has no firmware in it. The tool downloads the official Lenovo firmware from the same
 update server the Legion app uses, checks its hash, and applies only my patch bytes on top of it.
@@ -54,21 +54,19 @@ from the Legion app (also the paddle mappings).
 
 ## Which image
 
-| you want | patches | zip version | tested |
-|---|---|---|---|
-| per-LED lighting and the buttons | `perled` + `paddles` | 0.50 | yes |
-| only the buttons | `paddles` | 0.51 | built, not flashed |
-| only per-LED lighting | `perled` | 0.52 | built, not flashed |
-| the stock firmware back | none | 0.49 | yes |
+| image | zip version |
+|---|---|
+| per-LED lighting and the buttons | 0.50 |
+| the stock firmware back | 0.49 |
 
-Either patch works on its own: with only the buttons patch the lights work as with the stock firmware,
-and with only the per-LED patch the buttons do.
+Earlier there were also builds with only one of the two patches (0.51, 0.52). They are gone: build
+0.50.
 
 **Images built before December 2026 restart the controller as soon as Breathing is chosen**, from the
 Legion app, M + stick or any lighting tool: rebuild and flash again.
 
-When I update a patch, its image keeps the same version number (0.50, 0.51 or 0.52). To tell one
-build from another, compare the sha256 of its `ota.bin` with the table in [Build](#build).
+When I update a patch, the image keeps the version number 0.50. To tell one build from another,
+compare the sha256 of its `ota.bin` with the table in [Build](#build).
 
 ## Build
 
@@ -81,20 +79,14 @@ Needs Python 3 (standard library only).
    python3 g9fw.py fetch    # official legion-g9_firmware_0.48.zip, hash checked
    ```
 
-2. Build the image you chose. `build` applies only the patches listed at the end of the command:
+2. Build the image:
 
    ```sh
-   # per-LED lighting + buttons
-   python3 g9fw.py build legion-g9_firmware_0.48.zip 0.50 ../patches/perled/edits.txt ../patches/paddles/edits.txt
-   # buttons only
-   python3 g9fw.py build legion-g9_firmware_0.48.zip 0.51 ../patches/paddles/edits.txt
-   # per-LED lighting only
-   python3 g9fw.py build legion-g9_firmware_0.48.zip 0.52 ../patches/perled/edits.txt
+   python3 g9fw.py build legion-g9_firmware_0.48.zip    # -> legion-g9_firmware_0.50.zip
    ```
 
-   Each command writes `legion-g9_firmware_<version>.zip`. The version is only a number for the
-   Legion app (see [Flash](#flash)), and it must be a plain number: the app does not accept letters
-   in it. Do not rename the zip, since the app reads the version from the file name.
+   The version is only a number for the Legion app (see [Flash](#flash)). Do not rename the zip,
+   since the app reads the version from the file name.
 
 To go back to the stock firmware:
 
@@ -102,14 +94,8 @@ To go back to the stock firmware:
 python3 g9fw.py recovery legion-g9_firmware_0.48.zip    # stock image as legion-g9_firmware_0.49.zip
 ```
 
-The current images. The version only changes the zip name, so `ota.bin` is the same whatever number
-you build it with:
-
-| patches | `ota.bin` sha256 |
-|---|---|
-| per-LED + buttons | `26fec09042162c09aa80fe9878034ba1ef2ec521ed29c667ef0fa3aede014e60` |
-| buttons only | `febd916da1073947b5a11518e6f09a0065b9ecc1dab7987de89b980b2071fe40` |
-| per-LED only | `59ee06e1d90fbe6ee29bf74e6aea2138479a4570598d1f58241a80ee9e8839de` |
+The current image has `ota.bin` sha256
+`26fec09042162c09aa80fe9878034ba1ef2ec521ed29c667ef0fa3aede014e60`.
 
 Older builds, all of which restart the controller in Breathing:
 
@@ -135,8 +121,32 @@ currently offers 2.0.31.
 
 The app takes the version from the file name and only flashes a version above the one the controller
 reports. The controller reports 0.48 with the patches too, so the fixed numbers above keep working:
-you can flash 0.50 again over 0.50, or switch to 0.51 and back, and the stock recovery zip named 0.49
-always goes in.
+you can flash 0.50 again over 0.50, and the stock recovery zip named 0.49 always goes in.
+
+## G9 2026
+
+The same image, ported to the G9 2026 firmware (official 0.10): same behaviour and same per-LED
+protocol. UltraDeck G9 looks for the controller's vendor interface, not for the model, so it should
+find a 2026 too (not tried); on Linux the new buttons also need an InputPlumber map for the 2026.
+The 2026 code has the same structure as the 2025 one, moved around, so the
+port changes the same places; the details are in [docs/g9-2026-port.md](docs/g9-2026-port.md).
+
+**Untested**: the images are checked by re-disassembling every patched spot, but I have no G9 2026, so
+none of them has run on a controller yet. If you try one, have the stock image (0.11 below) ready and
+say how it went on the Discord.
+
+Build with `--model 2026` (it uses the patches in the folders ending in `2026`):
+
+```sh
+cd tools
+python3 g9fw.py --model 2026 fetch      # official legion-g9-2026_firmware_0.10.zip, hash checked
+python3 g9fw.py --model 2026 build legion-g9-2026_firmware_0.10.zip      # -> legion-g9-2026_firmware_0.50.zip
+python3 g9fw.py --model 2026 recovery legion-g9-2026_firmware_0.10.zip   # stock image back, as 0.11
+```
+
+Flash as in [Flash](#flash); the zips are named `legion-g9-2026_firmware_<version>.zip`, and the
+controller keeps reporting 0.10. The image has `ota.bin` sha256
+`b2eecd8d58fcf4184d6e99cd73dc120f7d4e0c755fb1fa0ba534e44bfaccf3bf`.
 
 ## Using per-LED
 
@@ -145,8 +155,8 @@ Per-LED needs a lighting tool that drives each LED. My Decky plugin
 **Ambilight** and turn on **One color per LED**. Each grip LED then follows its own piece of the
 screen edge.
 
-Only turn it on with an image that has the per-LED patch. On any other firmware, including the
-buttons-only image, each per-LED command paints the whole grip, and the grips jump between colors.
+Only turn it on with the patched image. On the stock firmware each per-LED command paints the whole
+grip, and the grips jump between colors.
 
 To drive the LEDs from your own program, the protocol is in [docs/perled.md](docs/perled.md).
 
@@ -182,8 +192,10 @@ the correct plain image for disassembly.
   download mode, my last-resort recovery.
 - [dank0i/cyclone2](https://github.com/dank0i/cyclone2): reverse engineering of a twin GameSir controller,
   a great map of this firmware family.
-- [mizasquare/legion-g9_2026-firmware](https://github.com/mizasquare/legion-g9_2026-firmware): the
-  G9 2026 port of these patches, where the M gate was found; the same code is in the 2025 firmware.
+- [mizasquare/legion-g9_2026-firmware](https://github.com/mizasquare/legion-g9_2026-firmware): an
+  Android-oriented G9 2026 firmware built from these patches, where the M gate was found (the same
+  code is in the 2025 firmware). Its 2026 image tool and patch sites, checked there on a real
+  controller, are where the 2026 buttons patch here starts from.
 - [Armada](https://github.com/armada-os/armada), the OS I run the G9 with, and
   [my port of it to the Legion Tab Gen 3](https://github.com/enij90/armada-tb321fu).
 

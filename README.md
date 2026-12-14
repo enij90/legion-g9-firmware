@@ -28,7 +28,8 @@ flashing.
 **Made for the original G9 (2025)**: USB `3537:1134`, product name "Legion Gaming Controller G9",
 firmware line `legion-g9`. The **G9 2026** (`3537:1136`, `legion-g9-2026`) has its own build of the
 same patches, **not tested on a controller yet**: see [G9 2026](#g9-2026). The **G9 Wuji**
-(`legion-g9-wuji`) is not supported: do not flash any of these images on it.
+(`legion-g9-wuji`) is not supported: do not flash any of these images on it. The **Legion G7** has a
+patch of its own, also untested: see [Legion G7](#legion-g7).
 
 This repository has no firmware in it. The tool downloads the official Lenovo firmware from the same
 update server the Legion app uses, checks its hash, and applies only my patch bytes on top of it.
@@ -180,6 +181,22 @@ Flash as in [Flash](#flash) (UltraDeck G9 builds it by itself); the zips are nam
 controller keeps reporting 0.10. The image has `ota.bin` sha256
 `b2eecd8d58fcf4184d6e99cd73dc120f7d4e0c755fb1fa0ba534e44bfaccf3bf`.
 
+## Legion G7
+
+A patch for the G7's main chip (official 130.9 → 130.50): L4, R4, M and Screenshot become buttons of
+their own (`BTN_TRIGGER_HAPPY1`–`4`), Screenshot stops sending Volume Down + Power, the M shortcuts are
+gone, and the Legion and M LEDs take a colour of their own. **Not tested on a controller yet.**
+
+```sh
+cd tools
+python3 g7fw.py fetch                                     # official legion-g7_firmware_130.09-2.1.zip
+python3 g7fw.py build legion-g7_firmware_130.09-2.1.zip   # -> legion-g7_firmware_130.50-2.1.zip
+python3 g7flash.py flash legion-g7_firmware_130.50-2.1.zip --switch
+```
+
+The official 130.09 zip, flashed as it is, takes the pad back to stock. Details, the flasher and the
+calibration to redo after an update: [docs/g7.md](docs/g7.md).
+
 ## Using per-LED
 
 Per-LED needs a lighting tool that drives each LED. My Decky plugin
@@ -228,6 +245,8 @@ the correct plain image for disassembly.
   Android-oriented G9 2026 firmware built from these patches, where the M gate was found (the same
   code is in the 2025 firmware). Its 2026 image tool and patch sites, checked there on a real
   controller, are where the 2026 buttons patch here starts from.
+- [CodeKi0303/g8-compat-patcher](https://github.com/CodeKi0303/g8-compat-patcher): a patcher for the
+  G7's twin, the GameSir G8 Galileo, and a first look at this firmware.
 - [Armada](https://github.com/armada-os/armada), the OS I run the G9 with, and
   [my port of it to the Legion Tab Gen 3](https://github.com/enij90/armada-tb321fu).
 

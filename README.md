@@ -29,7 +29,7 @@ flashing.
 firmware line `legion-g9`. The **G9 2026** (`3537:1136`, `legion-g9-2026`) has its own build of the
 same patches, **not tested on a controller yet**: see [G9 2026](#g9-2026). The **G9 Wuji**
 (`legion-g9-wuji`) is not supported: do not flash any of these images on it. The **Legion G7** has a
-patch of its own, also untested: see [Legion G7](#legion-g7).
+patch of its own, tested on a controller: see [Legion G7](#legion-g7).
 
 This repository has no firmware in it. The tool downloads the official Lenovo firmware from the same
 update server the Legion app uses, checks its hash, and applies only my patch bytes on top of it.
@@ -185,7 +185,8 @@ controller keeps reporting 0.10. The image has `ota.bin` sha256
 
 A patch for the G7's main chip (official 130.9 → 130.50): L4, R4, M and Screenshot become buttons of
 their own (`BTN_TRIGGER_HAPPY1`–`4`), Screenshot stops sending Volume Down + Power, the M shortcuts are
-gone, and the Legion and M LEDs take a colour of their own. **Not tested on a controller yet.**
+gone, and the Legion and M LEDs take a colour of their own. Tested on a G7: flashing both ways, the new
+buttons and the LED colours.
 
 ```sh
 cd tools
@@ -194,8 +195,18 @@ python3 g7fw.py build legion-g7_firmware_130.09-2.1.zip   # -> legion-g7_firmwar
 python3 g7flash.py flash legion-g7_firmware_130.50-2.1.zip --switch
 ```
 
+The flasher is for Linux and needs root. It keeps the pad's settings across the flash. UltraDeck G9
+(0.2.2 or later) does the same from its **Firmware** section.
+
 The official 130.09 zip, flashed as it is, takes the pad back to stock. Details, the flasher and the
-calibration to redo after an update: [docs/g7.md](docs/g7.md).
+calibration on the pad: [docs/g7.md](docs/g7.md).
+
+## GameSir G8+ MFi
+
+Work in progress: there is no patched firmware for it here. [`tools/g8flash.py`](tools/g8flash.py) reads
+the pad's settings and can check and flash the official 8900 firmware. **Not tested on a controller
+yet**: follow [docs/g8mfi-flash-test.md](docs/g8mfi-flash-test.md), and do not flash with it before its
+read-only steps have worked.
 
 ## Using per-LED
 

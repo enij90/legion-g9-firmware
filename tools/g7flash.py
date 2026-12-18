@@ -26,7 +26,7 @@ Safety:
   - only images whose sha256 is known (official 130.9, our patched 130.50), unless --unknown-ok;
     any image must look like a main-MCU app (stack in RAM, reset vector inside the image) and end
     before the config page at 0x0801E000, which the protocol must never reach
-  - nothing is erased before the bootloader answers and you confirm
+  - it asks before the pad leaves its firmware; nothing is erased before the bootloader answers
   - every packet is read back by the bootloader (82) before the next one
   - the DFU flag is cleared only by the app firmware at boot (FUN_0800f8f0), so a pad stopped
     halfway should come back in its bootloader and `flash` can be run again; the official app
@@ -640,23 +640,27 @@ def cmd_flash(a):
             print(f"could not read the settings ({e}): after the flash they are checked and, if wiped, reset")
         finally:
             dev.close()
-    if a.switch:
+    in_boot = bool(usb_devices(BOOT_VID, BOOT_PID))
+    if not in_boot and not a.switch:
+        sys.exit("no G7 in its bootloader: run switch first, or add --switch")
+    # asked before the switch: the bootloader does not go back to the firmware without a flash
+    print(f"will {'' if in_boot else 'restart the pad into its bootloader, '}erase the main MCU app and write "
+          f"{len(image)} bytes")
+    if not a.yes and input("type YES to flash: ").strip() != "YES":
+        sys.exit("cancelled, nothing done" + (": the pad is still in its bootloader" if in_boot else ""))
+    if not in_boot:
         switch()
     try:
         dev = open_bootloader()
     except IOError as e:
         sys.exit(f"{e}\nNothing erased. The pad stays in its bootloader: the Legion app can update it from there.")
     if dev is None:
-        sys.exit("no G7 in its bootloader: run switch first, or add --switch")
+        sys.exit("the bootloader went away: unplug the pad, plug it in again and look at probe")
     boot = usb_devices(BOOT_VID, BOOT_PID)[0]
     print("bootloader: " + ", ".join(f"{e['addr']:#04x} {e['type']} {e['dir']} {e['size']}" for e in endpoints(boot, 0)))
 
-    def confirm():
-        print(f"will erase the main MCU app and write {len(image)} bytes")
-        return a.yes or input("type YES to flash: ").strip() == "YES"
-
     try:
-        Bootloader(dev).update(image, confirm, lambda f: print(f"\r{f * 100:5.1f}%", end="", flush=True))
+        Bootloader(dev).update(image, progress=lambda f: print(f"\r{f * 100:5.1f}%", end="", flush=True))
     except IOError as e:
         print()
         sys.exit(f"FAILED: {e}\nThe pad should stay in its bootloader: run flash again.")

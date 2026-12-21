@@ -13,20 +13,27 @@ interface in both modes, and has no rumble in Android mode. The reason (stock 89
 gamepad report descriptor has inputs only, so Linux creates no force feedback. The motors answer to
 GCM `04 <left> <time> <right> <time>` (0-255, 250 ms units) on the vendor interface: a small uinput
 bridge could carry game rumble there, but in Xbox mode the
-kernel's Xbox driver should already do it (asked to the tester, not confirmed yet).
+kernel's Xbox driver already does it (confirmed by the tester, 2026-12-20).
+
+The tester's pad runs **9011** (2026-12-20). The first `info` got the version and "no reply" to every
+setting: a bug of the tool, not of the pad. The firmware wants a frame's sum in the last byte it
+received, and the tool filled reports to 64 bytes with zeros after the sum (the version command skips
+that check). In the emulator 8900 and 9011 both stay silent to those reports and answer all the reads
+when the frame is sent short, or with the sum repeated in byte 63: `info` now tries both.
 
 `03 01` (restart into the bootloader) does not look at the mode in the firmware. If the settings
 channel answers in Xbox mode, flashing should not need Android mode at all.
 
 1. `python3 g8flash.py info` — firmware version and
-   settings, only reads. All its frames were run on stock 8900 in an emulator:
-   each returns, none hangs. It also tells whether the settings
+   settings, only reads. All its frames were run on stock 8900 and 9011 in an emulator:
+   each is answered, none hangs. It also tells whether the settings
    channel answers in Xbox mode, which the plugin needs. If it does not
    answer, repeat in Android mode. `rumble` runs the motors for half a second. `probe` lists the interfaces, sends nothing.
-2. `python3 g8flash.py check G8-Plus-MFi-firmware-8900.zip --switch` — restarts the pad into its
+2. `python3 g8flash.py check FW.zip --switch`, with the official zip of the version `info` shows (8900
+   or 9011) — restarts the pad into its
    bootloader (3537:2001), reads the zone and the block CRCs, erases and writes nothing, leaves.
    From Xbox mode first; if the bootloader does not show up, again from Android mode.
-   - On 8900: expect `58 blocks, 58 equal`. That confirms the zone and the CRCs before anything is
+   - Expect `58 blocks, 58 equal`. That confirms the zone and the CRCs before anything is
      written.
    - On another version some blocks differ; that is fine, but send the output before step 3.
    - Run `info` again afterwards: the settings should be the same as before.

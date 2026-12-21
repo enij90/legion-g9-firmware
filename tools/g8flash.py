@@ -55,7 +55,8 @@ PAGE_APP, PAGE_DFU = 0xFF7A, 0xFF00
 SIZE = 0x3F000
 APP_ZONE = 0x5000                       # file offset of the update zone (app_dir_head)
 LOADER_8900 = "f59666e46345fdc378764985795b39110657eb48db13bf1e07dd0a77faf2c6df"
-STOCK_8900 = "3c35f03453e97eedcc0e47bc59423f8c4c27d242e651918114737a98c0774fc5"
+STOCK = {"3c35f03453e97eedcc0e47bc59423f8c4c27d242e651918114737a98c0774fc5": "stock 8900",
+         "ff1bbc176c348eeb08f54bf3af76a7d4c92c2bb8c68877694b1fdb99818bd9b3": "stock 9011"}
 ALIGNS = (0x1000, 0x100)
 KEY = bytes.fromhex("4e61bc00")         # XOR key over cmd .. payload
 INIT, CHECK, ERASE, WRITE, CRC, LEAVE = 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xCA
@@ -461,7 +462,7 @@ def cmd_probe(_):
 
 def settings_reads():
     """Read-only GCM frames of `info`: (name, frame, reply header, reply -> value). All run on
-    stock 8900 in an emulator: each returns, none hangs."""
+    stock 8900 and 9011 in an emulator, in both report sizes: each is answered, none hangs."""
     def add_sum(*b):
         return bytes(b) + bytes([sum(b) & 0xFF])
     zones = ("left stick inner", "right stick inner", "left stick outer", "right stick outer",
@@ -478,11 +479,18 @@ def settings_reads():
     return reads
 
 
+def full_report(data):
+    """The frame as a whole 64-byte report. The firmware wants the sum of the frame in the last byte it
+    received, not after the data (only 01, 03, 04 and 0D skip that check)."""
+    data = data + bytes(63 - len(data))
+    return data + bytes([sum(data) & 0xFF])
+
+
 def read_settings(dev):
     for name, data, head, value in settings_reads():
         reply = None
-        for _ in range(2):
-            dev.send(data + bytes(64 - len(data)))
+        for report in (data, full_report(data)):     # as the GameSir app sends it, then full size
+            dev.send(report)
             end = time.time() + 0.5
             while reply is None and (left := end - time.time()) > 0:
                 p = dev.receive(left)
@@ -549,7 +557,7 @@ def bootloader(a):
 
 def cmd_check(a):
     image = read_image(a.firmware)
-    print(f"image: ota.bin sha256 {sha256(image)}" + (" (stock 8900)" if sha256(image) == STOCK_8900 else ""))
+    print(f"image: ota.bin sha256 {sha256(image)}" + f" ({STOCK.get(sha256(image), 'not a stock image')})")
     dev = Device(bootloader(a))
     try:
         zone, n, diff = Bootloader(dev).check(image)
@@ -565,7 +573,7 @@ def cmd_check(a):
 
 def cmd_flash(a):
     image = read_image(a.firmware)
-    print(f"image: ota.bin sha256 {sha256(image)}" + (" (stock 8900)" if sha256(image) == STOCK_8900 else ""))
+    print(f"image: ota.bin sha256 {sha256(image)}" + f" ({STOCK.get(sha256(image), 'not a stock image')})")
     d = bootloader(a)
 
     def confirm(plan):
@@ -656,16 +664,25 @@ def cmd_selftest(_):
     except IOError:
         pass
     assert ERASE not in sim.count and sim.left
-    class Pad:  # answers each read after a stray input packet, and never the layout one
+    class Pad:
+        """Answers each read after a stray input packet, and never the layout one. Like the firmware it
+        drops a frame whose last received byte is not its sum. pads: the host fills reports to 64."""
+        def __init__(self, pads):
+            self.pads = pads
+
         def send(self, data):
-            assert len(data) == 64
-            self.queue = [b"\x55" + bytes(63)] + ([] if data[0] == 0x1E else
-                                                  [(b"\xc9" + data[1:]) if data[0] == 1 else data])
+            if self.pads:
+                data = data.ljust(64, b"\0")
+            ok = data[0] == 1 or data[-1] == sum(data[:-1]) & 0xFF
+            self.queue = [b"\x55" + bytes(63)]
+            if ok and data[0] != 0x1E:
+                self.queue.append(((b"\xc9" + data[1:]) if data[0] == 1 else data).ljust(64, b"\0"))
 
         def receive(self, timeout):
             return self.queue.pop(0) if self.queue else time.sleep(timeout)
-    got = {name: value for name, value, _ in read_settings(Pad())}
-    assert got.pop("layout") == "no reply" and "no reply" not in got.values(), got
+    for pads in (False, True):
+        got = {name: value for name, value, _ in read_settings(Pad(pads))}
+        assert got.pop("layout") == "no reply" and "no reply" not in got.values(), got
     print("selftest OK")
 
 

@@ -38,6 +38,11 @@ channel answers in Xbox mode, flashing should not need Android mode at all.
    - On another version some blocks differ; that is fine, but send the output before step 3.
    - Run `info` again afterwards: the settings should be the same as before.
    - `unexpected update zone`: stop and send the output, nothing was touched.
+   - 2026-12-25, a pad on 9011 in Xbox mode: the switch works, zone at flash `0x1000`, 57 of 58 blocks
+     equal, block 57 (the last one) differs. The image ends at `0x740` in that block, the rest is `ff`.
+     The full flash dump of a G9 has the image there, so it is not normal for the family. Do not flash
+     before knowing what the pad keeps there: `check ... --read-diff` reads it (CRC command only).
+
 3. `python3 g8flash.py flash G8-Plus-MFi-firmware-8900.zip --switch --force` — rewrites all 58 blocks
    with the stock image (asks for YES). Checks the write path end to end; the pad should come back
    in the mode it was in. Note whether its settings (mappings, sensitivity) survived: on the G7 the

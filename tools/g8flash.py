@@ -26,7 +26,8 @@ the zone sits in flash is only known from the bootloader's answer (G9: 0x1000), 
   python3 g8flash.py info                         firmware version and settings of the running
                                                   controller, Android or Xbox mode (only reads)
   python3 g8flash.py rumble                       half a second on both motors (GCM 04)
-  python3 g8flash.py check FW [--switch]          compare the controller with FW, change nothing
+  python3 g8flash.py check FW [--switch] [--read-diff]   compare the controller with FW, change
+                                                  nothing; --read-diff saves the blocks that differ
   python3 g8flash.py flash FW [--switch] [--force]   flash (asks before erasing); --force rewrites
                                                   every block, even those already equal
   python3 g8flash.py reboot                       leave the bootloader without flashing
@@ -70,6 +71,9 @@ def crc16(data, crc=0):
         for _ in range(8):
             crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
     return crc
+
+
+PAIRS = {crc16(bytes((a, b))): bytes((a, b)) for a in range(256) for b in range(256)}
 
 
 def xor(buf, start, count):
@@ -189,6 +193,13 @@ class Bootloader:
             addr, count = addr + n * block, count - n
         return out
 
+    def read(self, addr, size):
+        """Flash contents through the CRC command alone: a CRC16 over 2 bytes can be undone."""
+        out = b"".join(PAIRS[c] for c in self.crcs(addr, size // 2, 2))
+        if self.crcs(addr, 1, size) != [crc16(out)]:
+            raise IOError(f"read of {addr:#x} does not match its CRC")
+        return out
+
     def erase(self, addr, size):
         step, kind = (0x100, 1) if size == 0x100 else (0x1000, 2)
         for a in range(addr, addr + size, step):
@@ -230,11 +241,19 @@ class Bootloader:
         want = [crc16(data[i * block:(i + 1) * block]) for i in range(n)]
         return zone, block, base, data, want, self.crcs(base, n, block)
 
-    def check(self, image):
-        """Read-only: returns (zone, blocks, blocks that differ); always leaves the bootloader."""
+    def check(self, image, found=None):
+        """Read-only: returns (zone, blocks, blocks that differ); always leaves the bootloader.
+        found(block number, controller's bytes, image's bytes) is called for the first 4 that differ."""
         try:
-            zone, _, _, _, want, have = self.plan(image)
-            return zone, len(want), [i for i in range(len(want)) if want[i] != have[i]]
+            zone, block, base, data, want, have = self.plan(image)
+            diff = [i for i in range(len(want)) if want[i] != have[i]]
+            for i in diff[:4] if found else ():
+                try:
+                    found(i, self.read(base + i * block, block), bytes(data[i * block:(i + 1) * block]))
+                except (IOError, struct.error) as e:
+                    self.log(f"block {i}: CRC here {have[i]:#06x}, image {want[i]:#06x}; not readable: {e}")
+                    break
+            return zone, len(want), diff
         finally:
             try:
                 self.leave()
@@ -555,12 +574,24 @@ def bootloader(a):
     return d
 
 
+def show_diff(number, have, want):
+    """Where a block differs, without its contents: they may be the pad's own id, the output is public."""
+    diff = [i for i in range(len(have)) if have[i] != want[i]]
+    end = len(want.rstrip(b"\xff"))
+    past = [i for i in diff if i >= end]
+    name = f"g8-block{number}.bin"
+    with open(name, "wb") as f:
+        f.write(have)
+    print(f"block {number}: {len(diff)} bytes differ, {diff[0]:#x}..{diff[-1]:#x}; {len(past)} of them after the "
+          f"image's last byte ({end:#x}); read and checked, saved as {name} (keep it, do not post it)")
+
+
 def cmd_check(a):
     image = read_image(a.firmware)
     print(f"image: ota.bin sha256 {sha256(image)}" + f" ({STOCK.get(sha256(image), 'not a stock image')})")
     dev = Device(bootloader(a))
     try:
-        zone, n, diff = Bootloader(dev).check(image)
+        zone, n, diff = Bootloader(dev).check(image, show_diff if a.read_diff else None)
     except IOError as e:
         sys.exit(f"FAILED: {e}")
     finally:
@@ -657,6 +688,24 @@ def cmd_selftest(_):
     sim = Simulator(cases[1])
     zone, n, diff = Bootloader(sim, log=lambda *x: None).check(new)
     assert n == 10 and diff and ERASE not in sim.count and WRITE not in sim.count and sim.left
+    assert len(PAIRS) == 0x10000
+    tail = bytearray(new)
+    tail[0xDF00:0xDF10] = b"pad's own number"
+    sim, got = Simulator(tail), []
+    _, _, diff = Bootloader(sim, log=lambda *x: None).check(new, lambda *x: got.append(x))
+    assert diff == [8] and got == [(8, bytes(tail[0xD000:0xE000]), new[0xD000:0xE000])]
+    assert set(sim.count) == {INIT, CRC, LEAVE} and sim.left
+    class NoSmall(Simulator):
+        """A bootloader that refuses CRC blocks under 256 bytes: the comparison must still come out."""
+        def xfer(self, pkt, reply=True):
+            buf = bytearray(pkt)
+            xor(buf, 4, struct.unpack_from("<H", pkt, 2)[0])
+            if buf[4] == CRC and struct.unpack_from("<I", buf, 14)[0] < 0x100:
+                return None
+            return super().xfer(pkt, reply)
+    sim, got = NoSmall(tail), []
+    assert Bootloader(sim, log=lambda *x: None).check(new, lambda *x: got.append(x))[2] == [8]
+    assert not got and set(sim.count) == {INIT, CRC, LEAVE} and sim.left
     sim = Simulator(new)
     try:
         Bootloader(sim, log=lambda *x: None).update(cases[1], confirm=lambda plan: False)
@@ -695,6 +744,7 @@ def main():
     p = sub.add_parser("check")
     p.add_argument("firmware")
     p.add_argument("--switch", action="store_true", help="restart a running controller into the bootloader first")
+    p.add_argument("--read-diff", action="store_true", help="read the blocks that differ (4 at most) into files")
     p.set_defaults(fn=cmd_check)
     p = sub.add_parser("flash")
     p.add_argument("firmware", help="official 8900 zip or ota.bin, or an ota.bin built on it")

@@ -39,6 +39,7 @@ On Linux it talks to /dev/hidraw* directly (needs root, or write access to the n
 needs the `hidapi` Python package (pip install hidapi).
 """
 import argparse
+import binascii
 import glob
 import hashlib
 import os
@@ -66,11 +67,7 @@ CHUNK = 41                              # data bytes per write packet, as the ap
 
 def crc16(data, crc=0):
     """CRC-16/XMODEM."""
-    for byte in data:
-        crc ^= byte << 8
-        for _ in range(8):
-            crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
-    return crc
+    return binascii.crc_hqx(bytes(data), crc)
 
 
 PAIRS = {crc16(bytes((a, b))): bytes((a, b)) for a in range(256) for b in range(256)}
@@ -193,12 +190,35 @@ class Bootloader:
             addr, count = addr + n * block, count - n
         return out
 
-    def read(self, addr, size):
-        """Flash contents through the CRC command alone: a CRC16 over 2 bytes can be undone."""
-        out = b"".join(PAIRS[c] for c in self.crcs(addr, size // 2, 2))
-        if self.crcs(addr, 1, size) != [crc16(out)]:
+    def crc_at(self, addr, block):
+        """One block CRC, asked again if a reply is lost: a reply does not say which address it is for."""
+        for attempt in range(3):
+            try:
+                return self.crcs(addr, 1, block)[0]
+            except (IOError, struct.error) as e:
+                error = e
+                self.drain()
+        raise IOError(f"CRC at {addr:#x}: {error}")
+
+    def read(self, addr, before, crc):
+        """The block at addr (its CRC is known) through the CRC command alone, from the contents of the
+        block before it.
+
+        The bootloader (disassembled, the same in 8900 and 9011) works out every CRC over one whole flash
+        block, whatever block size is asked, but takes any start address. Moving that window on by 2 bytes
+        brings in 2 unknown bytes at its end, and the CRC16 gives them back. That always gives some bytes,
+        and one wrong reply spoils 4 of them unseen: a window ending between the two checks each step."""
+        size = len(before)
+        known = bytearray(before)
+        for k in range(2, size + 1, 2):
+            got = self.crc_at(addr - size + k, size)
+            state, pair = crc16(known[k:]), PAIRS[got]
+            known += bytes((pair[0] ^ state >> 8, pair[1] ^ state & 0xFF))
+            if self.crc_at(addr - size + k - 1, size) != crc16(known[k - 1:k - 1 + size]):
+                raise IOError(f"read of {addr:#x} does not match its CRC at {k - 2:#x}")
+        if got != crc:
             raise IOError(f"read of {addr:#x} does not match its CRC")
-        return out
+        return bytes(known[size:])
 
     def erase(self, addr, size):
         step, kind = (0x100, 1) if size == 0x100 else (0x1000, 2)
@@ -247,12 +267,24 @@ class Bootloader:
         try:
             zone, block, base, data, want, have = self.plan(image)
             diff = [i for i in range(len(want)) if want[i] != have[i]]
+            before = None                               # (number, contents) of the last block read
             for i in diff[:4] if found else ():
+                self.log(f"block {i}: CRC here {have[i]:#06x}, image {want[i]:#06x}; reading it "
+                         f"({block} short reads, do not unplug) ...")
+                if i == 0:
+                    self.log("block 0: not readable, there is no known block before it")
+                    continue
+                if before is None or before[0] != i - 1:
+                    if i - 1 in diff:
+                        self.log(f"block {i}: not readable, the block before it is not known")
+                        continue
+                    before = i - 1, bytes(data[(i - 1) * block:i * block])
                 try:
-                    found(i, self.read(base + i * block, block), bytes(data[i * block:(i + 1) * block]))
+                    before = i, self.read(base + i * block, before[1], have[i])
                 except (IOError, struct.error) as e:
-                    self.log(f"block {i}: CRC here {have[i]:#06x}, image {want[i]:#06x}; not readable: {e}")
+                    self.log(f"block {i}: not readable: {e}")
                     break
+                found(i, before[1], bytes(data[i * block:(i + 1) * block]))
             return zone, len(want), diff
         finally:
             try:
@@ -328,8 +360,10 @@ class Simulator:
             out = struct.pack("<4I", z["addr"], z["length"], z["offset"], z["align"])
         elif cmd == CRC:
             addr, size, block = struct.unpack("<III", data)
-            o = self.at(addr, size)
-            out = b"".join(struct.pack("<H", crc16(self.flash[a:a + block])) for a in range(o, o + size, block))
+            # as the real one: the block asked only sets how many CRCs, each is over a whole flash block
+            count, real = size // block, self.zone["align"]
+            o = self.at(addr, count * real)
+            out = b"".join(struct.pack("<H", crc16(self.flash[o + i * real:o + (i + 1) * real])) for i in range(count))
         elif cmd == ERASE:
             addr, kind = struct.unpack("<II", data)
             size = {1: 0x100, 2: 0x1000}[kind]
@@ -578,12 +612,22 @@ def show_diff(number, have, want):
     """Where a block differs, without its contents: they may be the pad's own id, the output is public."""
     diff = [i for i in range(len(have)) if have[i] != want[i]]
     end = len(want.rstrip(b"\xff"))
-    past = [i for i in diff if i >= end]
+    runs = []
+    for i in diff:                              # bytes that differ, joined when less than 16 apart
+        if runs and i - runs[-1][1] < 16:
+            runs[-1][1] = i
+        else:
+            runs.append([i, i])
     name = f"g8-block{number}.bin"
     with open(name, "wb") as f:
         f.write(have)
-    print(f"block {number}: {len(diff)} bytes differ, {diff[0]:#x}..{diff[-1]:#x}; {len(past)} of them after the "
-          f"image's last byte ({end:#x}); read and checked, saved as {name} (keep it, do not post it)")
+    print(f"block {number}: read and checked, {len(diff)} bytes differ, {sum(i >= end for i in diff)} of them after "
+          f"the image's last byte ({end:#x})")
+    print("  where: " + ", ".join(f"{a:#x}..{b:#x}" for a, b in runs[:12]) + (" ..." if len(runs) > 12 else ""))
+    print(f"  of these, erased here (ff): {sum(have[i] == 0xFF for i in diff)}, zero here: "
+          f"{sum(have[i] == 0 for i in diff)}, written over the image without erasing: "
+          f"{'possible' if all(have[i] & want[i] == have[i] for i in diff) else 'no'}")
+    print(f"  saved as {name} (keep it, do not post it)")
 
 
 def cmd_check(a):
@@ -695,17 +739,32 @@ def cmd_selftest(_):
     _, _, diff = Bootloader(sim, log=lambda *x: None).check(new, lambda *x: got.append(x))
     assert diff == [8] and got == [(8, bytes(tail[0xD000:0xE000]), new[0xD000:0xE000])]
     assert set(sim.count) == {INIT, CRC, LEAVE} and sim.left
-    class NoSmall(Simulator):
-        """A bootloader that refuses CRC blocks under 256 bytes: the comparison must still come out."""
+    two = bytearray(tail)                       # two blocks in a row, and block 0, which cannot be read
+    two[0xE010:0xE012] = b"ab"
+    two[APP_ZONE] ^= 1
+    sim, got = Simulator(two), []
+    assert Bootloader(sim, log=lambda *x: None).check(new, lambda *x: got.append(x))[2] == [0, 8, 9]
+    assert [(i, have) for i, have, _ in got] == [(8, bytes(two[0xD000:0xE000])),
+                                                 (9, bytes(two[0xE000:0xE100]) + b"\xff" * 0xF00)]
+
+    class Flaky(Simulator):
+        """Loses some replies, or answers call number `wrong` with another block's CRC."""
+        wrong, calls = 0, 0
+
         def xfer(self, pkt, reply=True):
-            buf = bytearray(pkt)
-            xor(buf, 4, struct.unpack_from("<H", pkt, 2)[0])
-            if buf[4] == CRC and struct.unpack_from("<I", buf, 14)[0] < 0x100:
-                return None
-            return super().xfer(pkt, reply)
-    sim, got = NoSmall(tail), []
-    assert Bootloader(sim, log=lambda *x: None).check(new, lambda *x: got.append(x))[2] == [8]
-    assert not got and set(sim.count) == {INIT, CRC, LEAVE} and sim.left
+            self.calls += 1
+            if self.calls == self.wrong:
+                return super().xfer(packet(CRC, struct.pack("<III", self.zone["offset"], 0x1000, 0x1000)))
+            raw = super().xfer(pkt, reply)
+            return None if self.calls % 300 == 0 and not self.wrong else raw
+    sim, got = Flaky(tail), []
+    Bootloader(sim, log=lambda *x: None).check(new, lambda *x: got.append(x))
+    assert got == [(8, bytes(tail[0xD000:0xE000]), new[0xD000:0xE000])]
+    for wrong in (3, 4, 501, 502, 4097, 4098):  # the first, a middle and the last pair, and their checks
+        sim, got = Flaky(tail), []
+        sim.wrong = wrong
+        assert Bootloader(sim, log=lambda *x: None).check(new, lambda *x: got.append(x))[2] == [8]
+        assert not got and set(sim.count) == {INIT, CRC, LEAVE} and sim.left
     sim = Simulator(new)
     try:
         Bootloader(sim, log=lambda *x: None).update(cases[1], confirm=lambda plan: False)

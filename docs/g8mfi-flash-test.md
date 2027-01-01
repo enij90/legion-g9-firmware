@@ -42,6 +42,15 @@ channel answers in Xbox mode, flashing should not need Android mode at all.
      equal, block 57 (the last one) differs. The image ends at `0x740` in that block, the rest is `ff`.
      The full flash dump of a G9 has the image there, so it is not normal for the family. Do not flash
      before knowing what the pad keeps there: `check ... --read-diff` reads it (CRC command only).
+   - 2026-12-30, `--read-diff` on the same pad: CRC `0xa89d` (image `0x3e9e`), "not readable". A mistake of
+     the tool: the bootloader (loader zone decrypted and disassembled, the same in 8900 and 9011) works out
+     each CRC over a whole 4 KiB flash block, the block size in the request only sets how many it returns.
+     It takes any start address though, so the tool now moves that 4 KiB window on by 2 bytes at a time from
+     block 56, which is known, and gets 2 bytes from each CRC; a second window checks each step. 4096 reads,
+     still nothing erased or written. Simulated only, so far.
+   - The flash tables of the stock image put no pad data in block 57 (flash `0x3a000`): `VM` (settings) is at
+     `0x40000`, `BTIF` `0x79000`, `EXIF` `0x7a000`, `USERIF` `0x7b000`, `key_mac` `0x7f000`. All are past
+     the image, so a flash does not reach them. What differs in block 57 is still to be read.
 
 3. `python3 g8flash.py flash G8-Plus-MFi-firmware-8900.zip --switch --force` — rewrites all 58 blocks
    with the stock image (asks for YES). Checks the write path end to end; the pad should come back
